@@ -35,6 +35,7 @@ import {
 
 import { Modal } from '../ui/Modal';
 import { Card } from '../ui/Card';
+import { MetricCard } from '../ui/MetricCard';
 import { CompactPagination } from '../ui/CompactPagination';
 import { usePaginatedItems } from '../ui/usePaginatedItems';
 import { TablePagination } from '../ui/TablePagination';
@@ -42,16 +43,24 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Field, SearchableSelect, TextInput } from '../ui/Field';
 
-import { STOCK_ALERT_THRESHOLD, EXPIRY_ALERT_DAYS } from '../../data/constants';
+import { getStockDashboardRows } from '../../lib/stock';
 
 import jsPDF from 'jspdf';
 
 import { DashboardCharts } from './DashboardCharts';
-import { createDashboardLineChartImage } from '../../lib/dashboardLineChartImage';
-import { createDashboardBarChartImage } from '../../lib/dashboardBarChartImage';
+import { DashboardStockCard } from './DashboardStockCard';
+import {
+  createLineChartImage as createDashboardLineChartImage,
+  createBarChartImage as createDashboardBarChartImage,
+} from '../../lib/chartImage';
 import { createDashboardReportExporter } from './DashboardReportExporter';
 import { capitalizeFirstLetter } from '../../lib/text';
-import { getNextPickupDate, getPrescriptionRedemptionTime, formatPrescriptionRedemptionTime as getPickedDate } from '../../lib/prescriptions';
+import {
+  getEffectivePrescriptionStatus,
+  getNextPickupDate,
+  formatPrescriptionRedemptionTime as getPickedDate,
+} from '../../lib/prescriptions';
+import { createRedeemedPrescriptionSeries as redeemedPrescriptionSeries } from '../../lib/dashboard';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -62,45 +71,6 @@ const hasChartData = (items) =>
   items.some((item) => Number(item?.value ?? item?.qty ?? 0) > 0);
 
 
-/**
- * Menentukan status resep untuk ringkasan dashboard: status picked tetap ditebus, sedangkan status lainnya dihitung sebagai menunggu.
- */
-const getEffectivePrescriptionStatus = (prescription) =>
-  prescription?.status === 'picked' ? 'picked' : 'pending';
-
-
-/**
- * Memeriksa apakah tanggal kedaluwarsa berada dalam rentang hari peringatan dari sekarang; tanggal kosong atau tidak valid tidak dihitung.
- */
-const isNearExpiry = (
-  date,
-  days = EXPIRY_ALERT_DAYS
-) => {
-  if (!date) {
-    return false;
-  }
-
-  const d =
-    new Date(date);
-
-  if (
-    Number.isNaN(
-      d.getTime()
-    )
-  ) {
-    return false;
-  }
-
-  const now =
-    new Date();
-
-  return (
-    (
-      d.getTime() -
-      now.getTime()
-    ) / DAY_MS <= days
-  );
-};
 
 
 /* =====================================================
@@ -333,281 +303,6 @@ const totalPrescriptionSeries = (
       (item) => {
         const year =
           item.createdDate.getFullYear();
-
-        if (
-          year < startYear ||
-          year > currentYear
-        ) {
-          return;
-        }
-
-        counts[year] =
-          (counts[year] || 0) + 1;
-      }
-    );
-
-    return Array.from(
-      {
-        length:
-          numberOfYears,
-      },
-      (_, index) => {
-        const year =
-          startYear + index;
-
-        return {
-          label:
-            String(year),
-
-          value:
-            counts[year] || 0,
-        };
-      }
-    );
-  }
-
-  return [];
-};
-
-
-/**
- * Mengelompokkan resep yang telah ditebus menurut periode untuk grafik penebusan.
- */
-const redeemedPrescriptionSeries = (
-  items,
-  period
-) => {
-  const now =
-    new Date();
-
-  const redeemedItems =
-    (items || [])
-      .filter(
-        (item) =>
-          item?.status === 'picked'
-      )
-      .map((item) => {
-        const redeemedAt =
-          getPrescriptionRedemptionTime(
-            item
-          );
-
-        if (!redeemedAt) {
-          return null;
-        }
-
-        const date =
-          new Date(redeemedAt);
-
-        if (
-          Number.isNaN(
-            date.getTime()
-          )
-        ) {
-          return null;
-        }
-
-        return {
-          ...item,
-          redeemedDate: date,
-        };
-      })
-      .filter(Boolean);
-
-
-  if (period === 'day') {
-    const endDate =
-      new Date(now);
-
-    endDate.setHours(
-      0,
-      0,
-      0,
-      0
-    );
-
-    const startDate =
-      new Date(endDate);
-
-    startDate.setDate(
-      startDate.getDate() - 6
-    );
-
-    const counts = {};
-
-    redeemedItems.forEach(
-      (item) => {
-        const date =
-          new Date(
-            item.redeemedDate
-          );
-
-        date.setHours(
-          0,
-          0,
-          0,
-          0
-        );
-
-        if (
-          date < startDate ||
-          date > endDate
-        ) {
-          return;
-        }
-
-        const key = [
-          date.getFullYear(),
-          String(
-            date.getMonth() + 1
-          ).padStart(2, '0'),
-          String(
-            date.getDate()
-          ).padStart(2, '0'),
-        ].join('-');
-
-        counts[key] =
-          (counts[key] || 0) + 1;
-      }
-    );
-
-    return Array.from(
-      { length: 7 },
-      (_, index) => {
-        const date =
-          new Date(startDate);
-
-        date.setDate(
-          startDate.getDate() +
-            index
-        );
-
-        const key = [
-          date.getFullYear(),
-          String(
-            date.getMonth() + 1
-          ).padStart(2, '0'),
-          String(
-            date.getDate()
-          ).padStart(2, '0'),
-        ].join('-');
-
-        return {
-          label:
-            date.toLocaleDateString(
-              'id-ID',
-              {
-                weekday: 'short',
-                day: 'numeric',
-              }
-            ),
-
-          value:
-            counts[key] || 0,
-        };
-      }
-    );
-  }
-
-
-  if (period === 'week') {
-    const weekCount = 8;
-    const latestWeekEnd = new Date(now);
-    latestWeekEnd.setHours(23, 59, 59, 999);
-
-    return Array.from({ length: weekCount }, (_, index) => {
-      const weekEnd = new Date(latestWeekEnd);
-      weekEnd.setDate(latestWeekEnd.getDate() - ((weekCount - index - 1) * 7));
-      const weekStart = new Date(weekEnd);
-      weekStart.setHours(0, 0, 0, 0);
-      weekStart.setDate(weekStart.getDate() - 6);
-      const value = redeemedItems.reduce((total, item) => (
-        item.redeemedDate >= weekStart && item.redeemedDate <= weekEnd
-          ? total + 1
-          : total
-      ), 0);
-
-      return {
-        label: weekEnd.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
-        value,
-      };
-    });
-  }
-
-  if (period === 'month') {
-    const currentYear =
-      now.getFullYear();
-
-    const counts =
-      Array(12).fill(0);
-
-    redeemedItems.forEach(
-      (item) => {
-        const date =
-          item.redeemedDate;
-
-        if (
-          date.getFullYear() !==
-          currentYear
-        ) {
-          return;
-        }
-
-        counts[
-          date.getMonth()
-        ] += 1;
-      }
-    );
-
-    return Array.from(
-      { length: 12 },
-      (_, monthIndex) => {
-        const date =
-          new Date(
-            currentYear,
-            monthIndex,
-            1
-          );
-
-        return {
-          label:
-            date.toLocaleDateString(
-              'id-ID',
-              {
-                month: 'long',
-              }
-            ),
-
-          value:
-            counts[
-              monthIndex
-            ] || 0,
-        };
-      }
-    );
-  }
-
-
-  if (period === 'year') {
-    const currentYear =
-      now.getFullYear();
-
-    const numberOfYears =
-      5;
-
-    const startYear =
-      currentYear -
-      (
-        numberOfYears - 1
-      );
-
-    const counts = {};
-
-    redeemedItems.forEach(
-      (item) => {
-        const year =
-          item.redeemedDate
-            .getFullYear();
 
         if (
           year < startYear ||
@@ -964,23 +659,8 @@ export function DashboardPanel({
     );
 
 
-  const low =
-    stock.filter(
-      (item) =>
-        Number(
-          item?.qty
-        ) <=
-        STOCK_ALERT_THRESHOLD
-    );
-
-
-  const expiry =
-    stock.filter(
-      (item) =>
-        isNearExpiry(
-          item?.expiryDate
-        )
-    );
+  const low = getStockDashboardRows(stock, 'low');
+  const expiry = getStockDashboardRows(stock, 'expiry');
 
 
   const pending =
@@ -1101,105 +781,10 @@ export function DashboardPanel({
      STOCK CHART
   ===================================================== */
 
-  const stockSeries =
-    useMemo(() => {
-      if (
-        stockFilter ===
-        'expiry'
-      ) {
-        const nowDate =
-          new Date();
-
-        return expiry
-          .map((item) => {
-            const expiryDate =
-              item?.expiryDate
-                ? new Date(
-                    item.expiryDate
-                  )
-                : null;
-
-            if (
-              !expiryDate ||
-              Number.isNaN(
-                expiryDate.getTime()
-              )
-            ) {
-              return null;
-            }
-
-            const diff =
-              Math.ceil(
-                (
-                  expiryDate.getTime() -
-                  nowDate.getTime()
-                ) /
-                  DAY_MS
-              );
-
-            return {
-              label:
-                item?.name ||
-                'Tanpa Nama',
-
-              value:
-                Math.max(
-                  0,
-                  diff
-                ),
-
-              unit:
-                item?.unit ||
-                '',
-
-              manufacturer:
-                item?.distributor ||
-                item?.manufacturer ||
-                item?.pabrik ||
-                '-',
-            };
-          })
-          .filter(Boolean)
-          .sort(
-            (a, b) =>
-              a.value -
-              b.value
-          );
-      }
-
-      return low
-        .map(
-          (item) => ({
-            label:
-              item?.name ||
-              'Tanpa Nama',
-
-            value:
-              Number(
-                item?.qty
-              ) || 0,
-
-            unit:
-              item?.unit ||
-              '',
-
-            manufacturer:
-              item?.distributor ||
-              item?.manufacturer ||
-              item?.pabrik ||
-              '-',
-          })
-        )
-        .sort(
-          (a, b) =>
-            a.value -
-            b.value
-        );
-    }, [
-      stockFilter,
-      low,
-      expiry,
-    ]);
+  const stockSeries = useMemo(
+    () => getStockDashboardRows(data?.stock, stockFilter),
+    [data?.stock, stockFilter],
+  );
 
 
   /* =====================================================
@@ -1687,7 +1272,7 @@ export function DashboardPanel({
 
           {role === 'doctor' ? (
             <>
-              <Metric
+              <MetricCard
                 icon={
                   FileText
                 }
@@ -1697,7 +1282,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   Calendar
                 }
@@ -1707,7 +1292,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   CalendarDays
                 }
@@ -1717,7 +1302,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   CalendarRange
                 }
@@ -1732,7 +1317,7 @@ export function DashboardPanel({
 
           {role === 'pharmacy' ? (
             <>
-              <Metric
+              <MetricCard
                 icon={
                   FileText
                 }
@@ -1742,7 +1327,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   FileClock
                 }
@@ -1752,7 +1337,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   Package2
                 }
@@ -1762,7 +1347,7 @@ export function DashboardPanel({
                 }
               />
 
-              <Metric
+              <MetricCard
                 icon={
                   CalendarClock
                 }
@@ -2099,6 +1684,10 @@ export function DashboardPanel({
           )}
 
       </Card>
+
+      {role === 'pharmacy' ? (
+        <DashboardStockCard stock={data?.stock || {}} />
+      ) : null}
 
 
       {/* =================================================
@@ -3087,44 +2676,6 @@ export function DashboardPanel({
         </div>
 
       </Modal>
-
-    </div>
-  );
-}
-
-
-/* =====================================================
-   METRIC
-===================================================== */
-
-/**
- * Merender komponen metric dan menghubungkan data serta callback yang diterima dengan tampilan dan interaksi bagiannya.
- */
-function Metric({
-  icon: Icon,
-  label,
-  value,
-}) {
-  return (
-    <div className="metric-card metric-blue">
-
-      <div className="metric-icon">
-        <Icon
-          size={18}
-        />
-      </div>
-
-      <div className="metric-content">
-
-        <span>
-          {label}
-        </span>
-
-        <strong>
-          {value}
-        </strong>
-
-      </div>
 
     </div>
   );

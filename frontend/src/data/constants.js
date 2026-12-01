@@ -60,5 +60,5 @@ export const EXPIRY_ALERT_DAYS = 30;
 
 export const EMPTY_APP_DATA = {
   users: [], prescriptions: [], chronicBooks: {}, patientHistory: {},
-  stock: {}, stockHistory: {}, patients: {}, activities: [],
+  stock: {}, stockHistory: {}, patients: {}, activities: [], dashboardPrescriptionMetrics: null, chronicBookPrescriptions: null,
 };

@@ -19,8 +19,12 @@ import { api } from '../../lib/api';
 import { calculateAgeFromDateOfBirth, formatDate } from '../../lib/date';
 import { getPdfPreviewUrl } from '../../lib/pdfPreview';
 import { isDoseOptionCompatible } from './doseOptionCompatibility';
+import { DEFAULT_DOSE_OPTIONS, PRESCRIPTION_UNIT_OPTIONS } from '../../data/prescriptionOptions';
 import { capitalizeFirstLetter } from '../../lib/text';
-import { getLatestPrescriptionForPatient } from '../../lib/prescriptions';
+import {
+  CHRONIC_PICKUP_INTERVAL_DAYS,
+  getLatestPrescriptionForPatient,
+} from '../../lib/prescriptions';
 import { normalizeBpjs, normalizeNik } from '../../lib/patients';
 
 
@@ -34,32 +38,8 @@ const parseStoredDiagnosis = (value) => {
 };
 
 
-const DEFAULT_DOSE_OPTIONS = [
-  '1 kali sehari 1 tablet',
-  '1 kali sehari 2 tablet',
-  '2 kali sehari 1 tablet',
-  '2 kali sehari 2 tablet',
-  '3 kali sehari 1 tablet',
-  '3 kali sehari 2 tablet',
-  '4 kali sehari 1 tablet',
-  '1 kali sehari 5 mL',
-  '2 kali sehari 5 mL',
-  '3 kali sehari 5 mL',
-  '2 kali sehari 1 kapsul',
-  '3 kali sehari 1 kapsul',
-  '1 kali sehari 1 tetes',
-  '2 kali sehari 1 tetes',
-  '3 kali sehari 1 tetes',
-];
 
 
-const PRESCRIPTION_UNIT_OPTIONS = [
-  'Botol',
-  'Tube',
-  'Tablet',
-  'Kapsul',
-  'Pen',
-];
 
 
 const SHAKE_LOCKED_UNITS = new Set([
@@ -96,8 +76,6 @@ const normalizeDoseUnit = (unit) => String(unit || '').trim().toLowerCase().repl
  * Perkiraan kebutuhan dihitung untuk satu siklus penebusan kronis (30 hari),
  * sama dengan interval jadwal penebusan yang digunakan sistem.
  */
-const CHRONIC_PICKUP_INTERVAL_DAYS = 30;
-
 /** Menghitung kebutuhan obat selama 30 hari hanya jika satuan dosis cocok dengan satuan jumlah. */
 const getDoseBasedQuantityEstimate = (row) => {
   const instruction = String(row?.doseInstruction || row?.aturanPakai || '').trim();
@@ -326,18 +304,10 @@ export function PrescriptionForm({
   const [isLoadingSummaryBook, setIsLoadingSummaryBook] = useState(false);
   const [summaryBookError, setSummaryBookError] = useState('');
 
-  const [
-    manageDoseOptionsOpen,
-    setManageDoseOptionsOpen,
-  ] = useState(false);
-
-  const [
-    doseOptionFilter,
-    setDoseOptionFilter,
-  ] = useState('Semua');
-  const [doseOptionRouteFilter, setDoseOptionRouteFilter] = useState('');
-
   const [doseOptions, setDoseOptions] = useState(() => (Array.isArray(data?.doseOptions) ? data.doseOptions : DEFAULT_DOSE_OPTIONS));
+  const [doseOptionFilter, setDoseOptionFilter] = useState('Semua');
+  const [doseOptionRouteFilter, setDoseOptionRouteFilter] = useState('');
+  const [manageDoseOptionsOpen, setManageDoseOptionsOpen] = useState(false);
 
   const [
     newDoseOption,

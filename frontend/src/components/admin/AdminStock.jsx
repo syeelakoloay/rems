@@ -8,7 +8,7 @@ import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { Field, SearchableSelect, TextInput } from '../ui/Field';
 import { Modal } from '../ui/Modal';
-import { TransactionHistoryModal } from './TransactionHistoryModal';
+import { TransactionHistoryModal } from '../stock/TransactionHistoryModal';
 import { MedicationHistory } from './MedicationHistory';
 import { usePaginatedItems } from '../ui/usePaginatedItems';
 import { TablePagination } from '../ui/TablePagination';
@@ -463,6 +463,7 @@ export function AdminStock({ data }) {
 
         {selected ? (
           <TransactionHistoryModal
+            variant="admin"
             stock={
               activeStock
             }

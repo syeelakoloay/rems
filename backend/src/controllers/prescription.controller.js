@@ -47,10 +47,16 @@ const map = (p) => ({
 });
 
 export const listPrescriptions = asyncHandler(async (req, res) => {
-  const patientIds = req.authUser.role === 'doctor'
-    ? await Patient.distinct('_id', { assignedDoctorId: req.authUser._id })
+  // Daftar resep umum harus mengikuti versi penugasan aktif. Riwayat lintas versi
+  // hanya disediakan melalui payload khusus Modal Detail Buku Kronis.
+  const patientAssignments = req.authUser.role === 'doctor'
+    ? await Patient.find({ assignedDoctorId: req.authUser._id }).select('_id assignmentVersion').lean()
     : [];
-  const items = await Prescription.find(getPrescriptionReadFilter({ role: req.authUser.role, patientIds }))
+  const items = await Prescription.find(getPrescriptionReadFilter({
+    role: req.authUser.role,
+    userId: req.authUser._id,
+    patientAssignments,
+  }))
     .populate({ path: 'createdBy', select: 'username', match: { includeDeleted: true } })
     .populate({ path: 'updatedBy', select: 'username', match: { includeDeleted: true } })
     .populate({ path: 'pickedBy', select: 'username', match: { includeDeleted: true } })

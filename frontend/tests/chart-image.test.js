@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createAdminBarChartImage } from '../src/lib/adminBarChartImage.js';
-import { createDashboardBarChartImage } from '../src/lib/dashboardBarChartImage.js';
-import { createAdminLineChartImage } from '../src/lib/adminLineChartImage.js';
-import { createDashboardLineChartImage } from '../src/lib/dashboardLineChartImage.js';
+import { createBarChartImage, createLineChartImage } from '../src/lib/chartImage.js';
+
+const createAdminBarChartImage = createBarChartImage;
+const createDashboardBarChartImage = createBarChartImage;
+const createAdminLineChartImage = createLineChartImage;
+const createDashboardLineChartImage = createLineChartImage;
 
 function createCanvasMock({ supportsRoundRect = true } = {}) {
   const calls = [];
@@ -27,7 +29,7 @@ function createCanvasMock({ supportsRoundRect = true } = {}) {
   };
 }
 
-test('alias grafik Admin dan Dashboard menggunakan helper bersama', () => {
+test('grafik Admin dan Dashboard menggunakan helper yang sama', () => {
   assert.equal(createAdminBarChartImage, createDashboardBarChartImage);
   assert.equal(createAdminLineChartImage, createDashboardLineChartImage);
 });

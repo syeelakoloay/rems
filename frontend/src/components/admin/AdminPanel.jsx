@@ -3,9 +3,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Download, Package2, FileClock, CalendarClock } from 'lucide-react';
+import { Download, FileText, FileClock, Package2, CalendarClock } from 'lucide-react';
 
 import { Card } from '../ui/Card';
+import { MetricCard } from '../ui/MetricCard';
 import { CompactPagination } from '../ui/CompactPagination';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
@@ -19,10 +20,14 @@ import { AdminStock } from './AdminStock';
 import { EXPIRY_ALERT_DAYS, ROLE_LABELS, STOCK_ALERT_THRESHOLD } from '../../data/constants';
 
 import { AdminDashboardCharts } from './AdminDashboardCharts';
-import { createAdminLineChartImage } from '../../lib/adminLineChartImage';
-import { createAdminBarChartImage } from '../../lib/adminBarChartImage';
+import {
+  createLineChartImage as createAdminLineChartImage,
+  createBarChartImage as createAdminBarChartImage,
+} from '../../lib/chartImage';
 import { createAdminReportExporter } from './AdminReportExporter';
 import { matchesDateFilter, formatDateTime as formatDateTimeWita } from '../../lib/date';
+import { getStockDashboardRows } from '../../lib/stock';
+import { createRedeemedPrescriptionSeries } from '../../lib/dashboard';
 import { DateFilterBar } from '../prescription/DateFilterBar';
 /**
  * Memeriksa apakah data grafik memuat setidaknya satu nilai numerik yang dapat digambar, sehingga tampilan dapat memilih grafik atau keadaan kosong.
@@ -419,163 +424,29 @@ function AdminDashboard({
      KPI
   =================================================== */
 
-  const low =
-    stock.filter(
-      (s) =>
-        Number(s?.qty) <=
-        STOCK_ALERT_THRESHOLD
-    );
+  // Data mentah tetap digunakan oleh fitur ekspor yang sudah ada.
+  const low = stock.filter((item) => Number(item?.qty) <= STOCK_ALERT_THRESHOLD);
+  const exp = stock.filter((item) => nearExpiry(item?.expiryDate));
 
-  const availableBatchCount = stock.reduce((total, item) => total + (item?.batches || []).filter((batch) => Number(batch?.qty) > 0 && (!batch?.expiryDate || new Date(batch.expiryDate) >= new Date())).length, 0);
-
-  const exp =
-    stock.filter(
-      (s) =>
-        nearExpiry(
-          s?.expiryDate
-        )
-    );
+  // KPI dan grafik Admin memakai perhitungan stok yang sama dengan dashboard Apoteker.
+  const dashboardLow = getStockDashboardRows(stock, 'low');
+  const dashboardExpiry = getStockDashboardRows(stock, 'expiry');
+  const prescriptionMetrics = data?.dashboardPrescriptionMetrics || {};
 
 
   /* ===================================================
      CHART DATA
   =================================================== */
 
-  const transactionSeries = stockTransactionSeries(stockTransactions, period);
+  const redeemedSeries = useMemo(
+    () => createRedeemedPrescriptionSeries(prescriptionMetrics.redeemed || [], period),
+    [prescriptionMetrics.redeemed, period],
+  );
 
-
-  const stockSeries =
-    useMemo(() => {
-      const stockList =
-        Object.values(
-          data?.stock || {}
-        );
-
-      if (
-        stockFilter ===
-        'expiry'
-      ) {
-        const now =
-          new Date();
-
-        return stockList
-          .filter((item) => {
-            if (
-              !item?.name ||
-              !item?.expiryDate
-            ) {
-              return false;
-            }
-
-            const expiryDate =
-              new Date(
-                item.expiryDate
-              );
-
-            if (
-              Number.isNaN(
-                expiryDate.getTime()
-              )
-            ) {
-              return false;
-            }
-
-            const daysLeft =
-              Math.ceil(
-                (
-                  expiryDate.getTime() -
-                  now.getTime()
-                ) /
-                  86400000
-              );
-
-            return (
-              daysLeft >= 0 &&
-              daysLeft <=
-                EXPIRY_ALERT_DAYS
-            );
-          })
-          .map((item) => {
-            const expiryDate =
-              new Date(
-                item.expiryDate
-              );
-
-            const daysLeft =
-              Math.ceil(
-                (
-                  expiryDate.getTime() -
-                  now.getTime()
-                ) /
-                  86400000
-              );
-
-            return {
-              label:
-                item.name,
-
-              value:
-                daysLeft,
-
-              unit:
-                'hari',
-
-              expiryDate:
-                item.expiryDate,
-
-              manufacturer:
-                item.distributor ||
-                item.manufacturer ||
-                item.pabrik ||
-                '-',
-            };
-          })
-          .sort(
-            (a, b) =>
-              a.value -
-              b.value
-          );
-      }
-
-      return stockList
-        .filter((item) => {
-          const qty =
-            Number(
-              item?.qty
-            ) || 0;
-
-          return (
-            qty <=
-            STOCK_ALERT_THRESHOLD
-          );
-        })
-        .map((item) => ({
-          label:
-            item.name,
-
-          value:
-            Number(
-              item.qty
-            ) || 0,
-
-          unit:
-            item.unit || '',
-
-          manufacturer:
-            item.distributor ||
-            item.manufacturer ||
-            item.pabrik ||
-            '-',
-        }))
-        .sort(
-          (a, b) =>
-            a.value -
-            b.value
-        );
-    }, [
-      data?.stock,
-      stockFilter,
-    ]);
+  const stockSeries = useMemo(
+    () => getStockDashboardRows(data?.stock, stockFilter),
+    [data?.stock, stockFilter],
+  );
 
 
   /* ===================================================
@@ -779,32 +650,28 @@ function AdminDashboard({
 
         <div className="metric-grid">
 
-          <Metric
-            icon={Package2}
-            label="Jenis Obat Aktif"
-            value={stock.length}
+          <MetricCard
+            icon={FileText}
+            label="Resep Masuk"
+            value={Number(prescriptionMetrics.total) || 0}
           />
 
-          <Metric
+          <MetricCard
             icon={FileClock}
-            label="Batch Tersedia"
-            value={availableBatchCount}
+            label="Resep Menunggu"
+            value={Number(prescriptionMetrics.pending) || 0}
           />
 
-          <Metric
+          <MetricCard
             icon={Package2}
             label="Stok Hampir Habis"
-            value={
-              low.length
-            }
+            value={dashboardLow.length}
           />
 
-          <Metric
+          <MetricCard
             icon={CalendarClock}
             label="Stok Hampir Kedaluwarsa"
-            value={
-              exp.length
-            }
+            value={dashboardExpiry.length}
           />
 
         </div>
@@ -819,7 +686,7 @@ function AdminDashboard({
       <AdminDashboardCharts
         period={period}
         setPeriod={setPeriod}
-        transactionSeries={transactionSeries}
+        redeemedSeries={redeemedSeries}
         transactionChartRef={transactionChartRef}
         hasChartData={hasChartData}
         stockFilter={stockFilter}
@@ -1143,40 +1010,6 @@ function AdminDashboard({
 }
 
 
-/* =====================================================
-   METRIC
-===================================================== */
-
-/**
- * Merender komponen metric dan menghubungkan data serta callback yang diterima dengan tampilan dan interaksi bagiannya.
- */
-function Metric({
-  icon: Icon,
-  label,
-  value,
-}) {
-  return (
-    <div className="metric-card metric-blue">
-
-      <div className="metric-icon">
-        <Icon size={18} />
-      </div>
-
-      <div className="metric-content">
-
-        <span>
-          {label}
-        </span>
-
-        <strong>
-          {value}
-        </strong>
-
-      </div>
-
-    </div>
-  );
-}
 
 
 /* =====================================================

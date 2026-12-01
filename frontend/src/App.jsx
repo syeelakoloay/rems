@@ -83,6 +83,8 @@ export default function App() {
     doseOptionUnits: {},
     doseOptionRoutes: {},
     medicationOptions: [],
+    dashboardPrescriptionMetrics: null,
+    chronicBookPrescriptions: null,
     notifications: [],
   }));
 

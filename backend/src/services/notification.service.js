@@ -6,6 +6,7 @@ import { Notification } from '../models/Notification.js';
 import { Medication } from '../models/Medication.js';
 import { StockBatch } from '../models/StockBatch.js';
 import { STOCK_ALERT_THRESHOLD, EXPIRY_ALERT_DAYS, NOTIFICATION_RETENTION_DAYS } from '../utils/constants.js';
+import { buildPatientFktpTransferNotification } from '../utils/patient-transfer-notification.js';
 
 /**
  * Menentukan waktu kedaluwarsa notifikasi berdasarkan jumlah hari retensi yang dikonfigurasi.
@@ -179,6 +180,19 @@ export async function notifyPrescriptionDeleted(prescription, actorUserId) {
     entityId: prescription._id,
     expiresAt: expiry(),
   })));
+}
+
+/**
+ * Memberi tahu Dokter FKTP sebelumnya setelah penugasan pasien berhasil dialihkan ke Dokter FKTP baru.
+ */
+export async function notifyPatientFktpTransferred({ previousDoctorId, patient }) {
+  const notification = buildPatientFktpTransferNotification({
+    recipientUserId: previousDoctorId,
+    patient,
+    expiresAt: expiry(),
+  });
+  if (!notification) return null;
+  return Notification.create(notification);
 }
 
 /**

@@ -13,57 +13,72 @@ import { Activity } from '../models/Activity.js';
 import { SystemOption } from '../models/SystemOption.js';
 import { listNotifications } from './notification.service.js';
 import { DEFAULT_DOSE_OPTIONS } from '../utils/constants.js';
-import { getPatientReadFilter, getPrescriptionReadFilter } from '../utils/access-scopes.js';
+import { wasPrescriptionCreatedBeforeAssignmentChange } from '../utils/prescription-mutation.js';
+import { getPatientReadFilter, getPrescriptionReadFilter, getChronicBookPrescriptionReadFilter } from '../utils/access-scopes.js';
 
 /**
  * Memetakan resep ke struktur data yang dipakai oleh API atau komponen pemanggil.
  */
-const mapPrescription = (p) => ({
-  _id: String(p._id),
-  id: p.legacyId || `RX${String(p._id).slice(-7)}`,
-  patientId: String(p.patientId),
-  patientName: p.patientName || '',
-  patientPhone: p.patientPhone || '',
-  bpjsNumber: p.bpjsNumber || '',
-  nik: p.nik || p.patientSnapshot?.nik || '',
-  patientSnapshot: p.patientSnapshot || {},
-  fktpCheck: {
-    status: p.fktpCheck?.status || 'not_required',
-    checkedAt: p.fktpCheck?.checkedAt || null,
-  },
-  allergy: p.allergy || {},
-  anthropometry: p.anthropometry || {},
-  soap: p.soap || {},
-  visitNumber: p.visitNumber || '',
-  diagnosis: p.diagnosis,
-  meds: (p.medications || []).map((m) => ({
-    _id: m.medicationId ? String(m.medicationId) : undefined,
-    medicationId: m.medicationId ? String(m.medicationId) : undefined,
-    med: m.medicationName,
-    q: m.quantity,
-    u: m.unit,
-    dn: m.duration,
-    du: m.durationUnit,
-    doseInstruction: m.doseInstruction,
-    aturanPakai: m.doseInstruction,
-    frequency: m.frequency,
-    dose: m.dose,
-    doseUnit: m.doseUnit,
-    route: m.route,
-    shake: m.shake,
-    notes: m.notes,
-    catatanTambahan: m.notes,
-  })),
-  status: p.status,
-  createdBy: p.createdBy?.username || '',
-  createdById: p.createdBy?._id ? String(p.createdBy._id) : String(p.createdBy),
-  createdAt: p.createdAt,
-  updatedAt: p.updatedAt,
-  updatedBy: p.updatedBy?.username || '',
-  pickedAt: p.pickedAt,
-  pickedBy: p.pickedBy?.username || '',
-  notificationSent: Boolean(p.notificationSent),
-});
+const mapPrescription = (p) => {
+  const patient = p.patientId && typeof p.patientId === 'object' ? p.patientId : null;
+  const patientId = patient?._id ? String(patient._id) : String(p.patientId);
+  const isLockedAfterFktpTransfer = patient
+    ? wasPrescriptionCreatedBeforeAssignmentChange({
+        prescriptionAssignmentVersion: p.patientAssignmentVersion,
+        currentAssignmentVersion: patient.assignmentVersion,
+        prescriptionCreatedAt: p.createdAt,
+        lastAssignmentChangeAt: patient.assignmentChangedAt,
+      })
+    : false;
+
+  return {
+    _id: String(p._id),
+    id: p.legacyId || `RX${String(p._id).slice(-7)}`,
+    patientId,
+    isLockedAfterFktpTransfer,
+    patientName: p.patientName || '',
+    patientPhone: p.patientPhone || '',
+    bpjsNumber: p.bpjsNumber || '',
+    nik: p.nik || p.patientSnapshot?.nik || '',
+    patientSnapshot: p.patientSnapshot || {},
+    fktpCheck: {
+      status: p.fktpCheck?.status || 'not_required',
+      checkedAt: p.fktpCheck?.checkedAt || null,
+    },
+    allergy: p.allergy || {},
+    anthropometry: p.anthropometry || {},
+    soap: p.soap || {},
+    visitNumber: p.visitNumber || '',
+    diagnosis: p.diagnosis,
+    meds: (p.medications || []).map((m) => ({
+      _id: m.medicationId ? String(m.medicationId) : undefined,
+      medicationId: m.medicationId ? String(m.medicationId) : undefined,
+      med: m.medicationName,
+      q: m.quantity,
+      u: m.unit,
+      dn: m.duration,
+      du: m.durationUnit,
+      doseInstruction: m.doseInstruction,
+      aturanPakai: m.doseInstruction,
+      frequency: m.frequency,
+      dose: m.dose,
+      doseUnit: m.doseUnit,
+      route: m.route,
+      shake: m.shake,
+      notes: m.notes,
+      catatanTambahan: m.notes,
+    })),
+    status: p.status,
+    createdBy: p.createdBy?.username || '',
+    createdById: p.createdBy?._id ? String(p.createdBy._id) : String(p.createdBy),
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+    updatedBy: p.updatedBy?.username || '',
+    pickedAt: p.pickedAt,
+    pickedBy: p.pickedBy?.username || '',
+    notificationSent: Boolean(p.notificationSent),
+  };
+};
 
 /**
  * Memetakan pasien ke struktur data yang dipakai oleh API atau komponen pemanggil.
@@ -168,7 +183,7 @@ function mapStock(meds, batches) {
       image: null,
       imageFileId: med.imageFileId ? String(med.imageFileId) : null,
       createdAt: med.createdAt,
-      expiryDate: medBatches.map((b) => b.expiryDate).filter(Boolean).sort()[0] || '',
+      expiryDate: medBatches.filter((b) => Number(b.qty) > 0).map((b) => b.expiryDate).filter(Boolean).sort()[0] || '',
       batches: medBatches,
     }];
   }));
@@ -214,19 +229,55 @@ export async function getBootstrap({ userId, role }) {
   const isAdmin = role === 'admin';
   const isDoctor = role === 'doctor';
   const patientFilter = getPatientReadFilter({ role, userId });
-  const doctorPatientIds = isDoctor
-    ? Patient.distinct('_id', patientFilter).exec()
+  // Eksekusi query sekali dan simpan Promise-nya agar aman dipakai oleh beberapa proses bootstrap.
+  const doctorPatientsPromise = isDoctor
+    ? Patient.find(patientFilter).sort({ updatedAt: -1 }).lean().exec()
     : Promise.resolve([]);
+  const doctorPatientIds = doctorPatientsPromise.then((items) => items.map((item) => item._id));
   const prescriptionFilter = isDoctor
-    ? doctorPatientIds.then((patientIds) => getPrescriptionReadFilter({ role, patientIds }))
+    ? doctorPatientsPromise.then((items) => getPrescriptionReadFilter({ role, userId, patientAssignments: items }))
     : Promise.resolve(getPrescriptionReadFilter({ role }));
+  const chronicBookPrescriptionFilter = isDoctor
+    ? doctorPatientIds.then((patientIds) => getChronicBookPrescriptionReadFilter({ role, patientIds }))
+    : Promise.resolve(null);
+  const chronicBookPrescriptionsPromise = isDoctor
+    ? chronicBookPrescriptionFilter.then((filter) => Prescription.find(filter)
+        .populate({ path: 'createdBy', select: 'username', match: { includeDeleted: true } })
+        .populate({ path: 'updatedBy', select: 'username', match: { includeDeleted: true } })
+        .populate({ path: 'pickedBy', select: 'username', match: { includeDeleted: true } })
+        .sort({ createdAt: -1 })
+        .lean())
+    : Promise.resolve(null);
+  const dashboardPrescriptionMetricsPromise = isAdmin
+    ? Promise.all([
+        Prescription.countDocuments({}),
+        Prescription.countDocuments({ status: { $ne: 'picked' } }),
+        Prescription.find({ status: 'picked' }).select('pickedAt redeemedAt dispensedAt verifiedAt').sort({ pickedAt: 1 }).lean(),
+      ]).then(([total, pending, redeemed]) => ({
+        total,
+        pending,
+        redeemed: redeemed.map((item) => ({ status: 'picked', pickedAt: item.pickedAt, redeemedAt: item.redeemedAt, dispensedAt: item.dispensedAt, verifiedAt: item.verifiedAt })),
+      }))
+    : Promise.resolve(null);
 
-  const [users, patients, prescriptions, medications, batches, transactions, history, chronicBooks, activities, dose, deletedDoseOptions, notifications] = await Promise.all([
+  const [users, patients, prescriptions, chronicBookPrescriptions, medications, batches, transactions, history, chronicBooks, activities, dose, deletedDoseOptions, notifications, dashboardPrescriptionMetrics] = await Promise.all([
     isAdmin ? User.find().select('+activationTokenHash').sort({ createdAt: 1 }).lean() : Promise.resolve([]),
-    canAccessPatientCare ? Patient.find(patientFilter).sort({ updatedAt: -1 }).lean() : Promise.resolve([]),
+    canAccessPatientCare ? (isDoctor ? doctorPatientsPromise : Patient.find(patientFilter).sort({ updatedAt: -1 }).lean()) : Promise.resolve([]),
     canAccessPatientCare
-      ? prescriptionFilter.then((filter) => Prescription.find(filter).populate({ path: 'createdBy', select: 'username', match: { includeDeleted: true } }).populate({ path: 'updatedBy', select: 'username', match: { includeDeleted: true } }).populate({ path: 'pickedBy', select: 'username', match: { includeDeleted: true } }).sort({ createdAt: -1 }).lean())
+      ? prescriptionFilter.then((filter) => {
+          const query = Prescription.find(filter);
+          if (isDoctor) {
+            query.populate({ path: 'patientId', select: 'assignmentVersion assignmentChangedAt' });
+          }
+          return query
+            .populate({ path: 'createdBy', select: 'username', match: { includeDeleted: true } })
+            .populate({ path: 'updatedBy', select: 'username', match: { includeDeleted: true } })
+            .populate({ path: 'pickedBy', select: 'username', match: { includeDeleted: true } })
+            .sort({ createdAt: -1 })
+            .lean();
+        })
       : Promise.resolve([]),
+    chronicBookPrescriptionsPromise,
     Medication.find({ active: true }).sort({ name: 1 }).lean(),
     canMonitorStock ? StockBatch.find().sort({ receivedAt: 1 }).lean() : Promise.resolve([]),
     canMonitorStock ? StockTransaction.find().populate('medicationId', 'name').populate({ path: 'performedBy', select: 'username', match: { includeDeleted: true } }).sort({ createdAt: -1 }).limit(1000).lean() : Promise.resolve([]),
@@ -244,6 +295,7 @@ export async function getBootstrap({ userId, role }) {
     isDoctor ? SystemOption.find({ type: 'dose' }).sort({ createdAt: 1 }).lean() : Promise.resolve([]),
     isDoctor ? SystemOption.find({ type: 'dose', isDeleted: true, includeDeleted: true }).select('normalizedValue').lean() : Promise.resolve([]),
     listNotifications(userId, role),
+    dashboardPrescriptionMetricsPromise,
   ]);
 
   const legacyIdToPrescriptionId = new Map(
@@ -282,10 +334,12 @@ export async function getBootstrap({ userId, role }) {
       const ids = transactionIdsByPrescription.get(String(p._id)) || [];
       return { ...mapPrescription(p), transactionIds: ids, transactionId: ids.length ? ids.join(', ') : '-' };
     }) : [],
+    chronicBookPrescriptions: isDoctor ? (chronicBookPrescriptions || []).map(mapPrescription) : null,
     chronicBooks: canAccessPatientCare ? mapChronicBooks(chronicBooks) : {},
     patientHistory: canAccessPatientCare ? mapHistory(history) : {},
     stock: canMonitorStock ? mapStock(medications, batches) : {},
-    stockHistory: canMonitorStock ? mapStockHistory(transactions, { includePrescriptionReferences: !isAdmin }) : {},
+    stockHistory: canMonitorStock ? mapStockHistory(transactions, { includePrescriptionReferences: true }) : {},
+    dashboardPrescriptionMetrics,
     patients: canAccessPatientCare ? mapPatients(patients, { includeAllergy: role === 'pharmacy' }) : {},
     activities: activities.map((a) => ({ id: String(a._id), user: a.username, roleLabel: ({ admin: 'Admin', doctor: 'Dokter FKTP', pharmacy: 'Apoteker' })[a.role] || a.role, action: a.action, time: a.createdAt })),
     doseOptions: isDoctor ? [

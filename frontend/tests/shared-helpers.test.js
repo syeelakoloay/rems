@@ -5,6 +5,8 @@ import {
   getPrescriptionRedemptionTime,
   formatPrescriptionRedemptionTime,
   getNextPickupDate,
+  getEffectivePrescriptionStatus,
+  CHRONIC_PICKUP_INTERVAL_DAYS,
 } from '../src/lib/prescriptions.js';
 import {
   getStockCardTone,
@@ -38,6 +40,14 @@ test('formatPrescriptionRedemptionTime handles valid and missing timestamps', ()
   assert.match(formatted, /WITA$/);
   assert.equal(formatPrescriptionRedemptionTime({ pickedAt: 'invalid-date' }), '-');
   assert.equal(formatPrescriptionRedemptionTime({}), '-');
+});
+
+
+test('getEffectivePrescriptionStatus is shared by dashboard and pharmacy workflows', () => {
+  assert.equal(getEffectivePrescriptionStatus({ status: 'picked' }), 'picked');
+  assert.equal(getEffectivePrescriptionStatus({ status: 'pending' }), 'pending');
+  assert.equal(getEffectivePrescriptionStatus({}), 'pending');
+  assert.equal(CHRONIC_PICKUP_INTERVAL_DAYS, 30);
 });
 
 test('getStockCardTone respects empty, minimum, above-minimum, and custom thresholds', () => {

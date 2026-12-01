@@ -13,42 +13,14 @@ import { usePaginatedItems } from '../ui/usePaginatedItems';
 import { Field, SearchableSelect, TextInput } from '../ui/Field';
 
 import { isDoseOptionCompatible } from './doseOptionCompatibility';
+import {
+  DEFAULT_DOSE_OPTIONS,
+  PRESCRIPTION_UNIT_OPTIONS as PRESCRIPTION_UNIT_LABELS,
+} from '../../data/prescriptionOptions';
 import { capitalizeFirstLetter } from '../../lib/text';
 import icd10Data from '../../data/icd10.json';
 
-
-/*
- * =================================================
- * OPSI SATUAN RESEP
- * =================================================
- */
-const PRESCRIPTION_UNIT_OPTIONS = [
-  'botol',
-  'tube',
-  'tablet',
-  'kapsul',
-  'pen',
-];
-
-
-const DEFAULT_DOSE_OPTIONS = [
-  '1 kali sehari 1 tablet',
-  '1 kali sehari 2 tablet',
-  '2 kali sehari 1 tablet',
-  '2 kali sehari 2 tablet',
-  '3 kali sehari 1 tablet',
-  '3 kali sehari 2 tablet',
-  '4 kali sehari 1 tablet',
-  '1 kali sehari 5 mL',
-  '2 kali sehari 5 mL',
-  '3 kali sehari 5 mL',
-  '2 kali sehari 1 kapsul',
-  '3 kali sehari 1 kapsul',
-  '1 kali sehari 1 tetes',
-  '2 kali sehari 1 tetes',
-  '3 kali sehari 1 tetes',
-];
-
+const PRESCRIPTION_UNIT_OPTIONS = PRESCRIPTION_UNIT_LABELS.map((unit) => unit.toLowerCase());
 
 /*
  * =================================================

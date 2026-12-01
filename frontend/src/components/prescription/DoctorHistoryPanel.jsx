@@ -374,6 +374,14 @@ useEffect(() => {
 const openEdit = (
   prescription
 ) => {
+  if (prescription?.isLockedAfterFktpTransfer) {
+    notify?.(
+      'Resep dari penugasan FKTP sebelumnya hanya dapat dilihat sebagai riwayat.',
+      'warning'
+    );
+    return;
+  }
+
   if (
     !isEditableWithin24Hours(
       prescription?.createdAt
@@ -553,6 +561,14 @@ const handleSaveEdit = async (
     prescription
   ) => {
     if (!prescription) {
+      return;
+    }
+
+    if (prescription.isLockedAfterFktpTransfer) {
+      notify?.(
+        'Resep dari penugasan FKTP sebelumnya hanya dapat dilihat sebagai riwayat.',
+        'warning'
+      );
       return;
     }
 
@@ -1164,7 +1180,7 @@ Buka PDF
         </div>
 
         <div className="preview-actions document-modal-footer-actions">
-          {selected.createdBy === currentUser && !isPrescriptionRedeemed(selected) &&
+          {!selected.isLockedAfterFktpTransfer && selected.createdBy === currentUser && !isPrescriptionRedeemed(selected) &&
             isEditableWithin24Hours(selected.createdAt) && (
               <Button
                 type="button"
@@ -1175,7 +1191,7 @@ Buka PDF
                 Hapus Resep
               </Button>
             )}
-          {selected.createdBy === currentUser && isEditableWithin24Hours(selected.createdAt) && !isPrescriptionRedeemed(selected) ? (
+          {!selected.isLockedAfterFktpTransfer && selected.createdBy === currentUser && isEditableWithin24Hours(selected.createdAt) && !isPrescriptionRedeemed(selected) ? (
             <Button
               type="button"
               variant="primary"
@@ -1194,7 +1210,7 @@ Buka PDF
 
       {/* =================================================
           MODAL UBAH RESEP
-          
+
           PENTING:
           Modal Detail Resep TIDAK ditutup ketika modal
           ini dibuka.

@@ -121,7 +121,7 @@ export function ChronicBookPanel({
 
   const chronicBooks =
     data?.chronicBooks || {};
-  
+
 /*
  * =====================================================
  * RESOLVER HANDLER UPLOAD BUKU KRONIS

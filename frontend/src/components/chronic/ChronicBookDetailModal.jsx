@@ -179,10 +179,26 @@ export function ChronicBookDetailModal({
     };
   }, [open, displayFileId]);
 
+  const bookPrescriptionSource = useMemo(() => {
+    const primary = role === 'doctor' && Array.isArray(data?.chronicBookPrescriptions)
+      ? data.chronicBookPrescriptions
+      : (data?.prescriptions || []);
+    if (role !== 'doctor') return primary;
+
+    // Gabungkan data utama yang mungkin baru diperbarui dengan riwayat lintas versi yang khusus untuk modal ini.
+    const merged = new Map(
+      primary.map((prescription) => [String(prescription?._id || prescription?.id || ''), prescription]),
+    );
+    (data?.prescriptions || []).forEach((prescription) => {
+      const id = String(prescription?._id || prescription?.id || '');
+      if (id) merged.set(id, prescription);
+    });
+    return Array.from(merged.values());
+  }, [role, data?.chronicBookPrescriptions, data?.prescriptions]);
   const prescriptions = useMemo(() => {
     if (!selected) return [];
     const selectedPatientId = String(selected.patientId || '');
-    return (data?.prescriptions || [])
+    return bookPrescriptionSource
       .filter((prescription) => {
         const samePatientId =
           selectedPatientId &&
@@ -195,7 +211,7 @@ export function ChronicBookDetailModal({
           new Date(b?.createdAt || 0).getTime() -
           new Date(a?.createdAt || 0).getTime()
       );
-  }, [data?.patients, data?.prescriptions, selected]);
+  }, [bookPrescriptionSource, selected]);
 
   const filteredPrescriptions = useMemo(() => {
     const filtered = prescriptions.filter((prescription) =>

@@ -33,14 +33,11 @@ import { DateFilterBar } from '../prescription/DateFilterBar';
 import { getPdfPreviewUrl } from '../../lib/pdfPreview';
 import { PrescriptionClinicalDetails } from '../prescription/PrescriptionClinicalDetails';
 import { capitalizeFirstLetter } from '../../lib/text';
-import { formatPrescriptionRedemptionTime as getPickedDate } from '../../lib/prescriptions';
+import {
+  getEffectivePrescriptionStatus,
+  formatPrescriptionRedemptionTime as getPickedDate,
+} from '../../lib/prescriptions';
 
-
-/**
- * Menentukan status tampilan resep dengan mempertimbangkan status tersimpan dan penanda waktu penebusan pada data historis.
- */
-const getEffectivePrescriptionStatus = (prescription) =>
-  prescription?.status === 'picked' ? 'picked' : 'pending';
 
 /**
  * Mengambil nomor BPJS dari resep atau snapshot pasien, kemudian menormalisasinya untuk pencarian.

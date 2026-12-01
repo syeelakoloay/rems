@@ -1,5 +1,11 @@
 import { formatDate, formatDateTime } from './date.js';
 
+export const CHRONIC_PICKUP_INTERVAL_DAYS = 30;
+
+/** Menyeragamkan status resep untuk ringkasan dashboard dan antrean pelayanan. */
+export const getEffectivePrescriptionStatus = (prescription) =>
+  prescription?.status === 'picked' ? 'picked' : 'pending';
+
 /** Mengambil waktu penebusan dari nama field saat ini maupun alias historis. */
 export const getPrescriptionRedemptionTime = (prescription) =>
   prescription?.pickedAt ||
@@ -22,7 +28,7 @@ export const getNextPickupDate = (prescription) => {
   const nextPickupDate = new Date(redeemedAt);
   if (Number.isNaN(nextPickupDate.getTime())) return '-';
 
-  nextPickupDate.setDate(nextPickupDate.getDate() + 30);
+  nextPickupDate.setDate(nextPickupDate.getDate() + CHRONIC_PICKUP_INTERVAL_DAYS);
   return formatDate(nextPickupDate);
 };
 

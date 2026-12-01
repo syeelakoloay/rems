@@ -1,4 +1,4 @@
-import { STOCK_ALERT_THRESHOLD } from '../data/constants.js';
+import { EXPIRY_ALERT_DAYS, STOCK_ALERT_THRESHOLD } from '../data/constants.js';
 import { formatDate } from './date.js';
 
 /** Menentukan tone kartu stok berdasarkan jumlah dan batas minimum yang berlaku. */
@@ -74,4 +74,118 @@ export const isSimilarMedicationName = (query, candidate, threshold = 0.82) => {
   const candidateStrength = getStrength(candidate);
   if (queryStrength && candidateStrength && queryStrength !== candidateStrength) return false;
   return medicationNameSimilarity(query, candidate) >= threshold;
+};
+
+
+/**
+ * Mengubah tanggal kedaluwarsa menjadi tanggal kalender lokal agar perhitungan sisa hari tidak bergeser karena parsing UTC.
+ */
+const parseStockExpiryDate = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? null
+      : new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+  const text = String(value).trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const parsed = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(text);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+};
+
+/**
+ * Menyusun baris peringatan stok per obat. Data batch dipakai agar tanggal kedaluwarsa dan sisa stok yang ditampilkan berasal dari batch yang benar.
+ */
+export const getStockDashboardRows = (
+  stockSource,
+  filter = 'low',
+  referenceDate = new Date(),
+) => {
+  const stockItems = Array.isArray(stockSource)
+    ? stockSource
+    : Object.values(stockSource || {});
+  const today = new Date(referenceDate);
+  today.setHours(0, 0, 0, 0);
+  const isExpiryFilter = filter === 'expiry';
+
+  return stockItems.map((item) => {
+    const totalQty = Number(item?.qty ?? 0) || 0;
+    const batches = (Array.isArray(item?.batches) ? item.batches : [])
+      .filter((batch) => Number(batch?.qty ?? batch?.quantity ?? 0) > 0)
+      .map((batch) => {
+        const expiryDate = parseStockExpiryDate(batch?.expiryDate);
+        if (!expiryDate) return null;
+        const daysLeft = Math.ceil((expiryDate.getTime() - today.getTime()) / 86400000);
+        return {
+          batchNumber: batch?.batchNumber || '-',
+          expiryDate: String(batch?.expiryDate || '').slice(0, 10),
+          batchQty: Number(batch?.qty ?? batch?.quantity ?? 0) || 0,
+          daysLeft,
+          expiryTime: expiryDate.getTime(),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.expiryTime - b.expiryTime);
+
+    const fallbackExpiry = parseStockExpiryDate(item?.expiryDate);
+    const nearestBatch = batches[0] || (fallbackExpiry && totalQty > 0 ? {
+      batchNumber: '-',
+      expiryDate: String(item.expiryDate).slice(0, 10),
+      batchQty: totalQty,
+      daysLeft: Math.ceil((fallbackExpiry.getTime() - today.getTime()) / 86400000),
+      expiryTime: fallbackExpiry.getTime(),
+    } : null);
+
+    let selectedBatch = nearestBatch;
+    if (isExpiryFilter) {
+      selectedBatch = batches.find((batch) => batch.daysLeft >= 0 && batch.daysLeft <= EXPIRY_ALERT_DAYS)
+        || (!batches.length && nearestBatch?.daysLeft >= 0 && nearestBatch?.daysLeft <= EXPIRY_ALERT_DAYS ? nearestBatch : null);
+      if (!selectedBatch) return null;
+    } else if (totalQty > STOCK_ALERT_THRESHOLD) {
+      return null;
+    }
+
+    const daysLeft = selectedBatch?.daysLeft;
+    const monthsLeft = Number.isFinite(daysLeft)
+      ? Number(Math.max(0.1, daysLeft / 30).toFixed(1))
+      : 0;
+
+    return {
+      id: String(item?._id || item?.id || item?.name || ''),
+      label: item?.name || 'Tanpa Nama',
+      name: item?.name || 'Tanpa Nama',
+      qty: totalQty,
+      value: isExpiryFilter ? monthsLeft : totalQty,
+      unit: item?.unit || '',
+      manufacturer: item?.distributor || item?.manufacturer || item?.pabrik || '-',
+      administrationRoute: item?.administrationRoute || '-',
+      stockQty: totalQty,
+      batchQty: selectedBatch?.batchQty ?? totalQty,
+      minStock: Number.isFinite(Number(item?.minStock)) ? Number(item.minStock) : STOCK_ALERT_THRESHOLD,
+      batchNumber: selectedBatch?.batchNumber || '-',
+      expiryDate: selectedBatch?.expiryDate || '',
+      daysLeft: Number.isFinite(daysLeft) ? daysLeft : null,
+      status: isExpiryFilter
+        ? (daysLeft < 0 ? 'Kedaluwarsa' : 'Hampir Kedaluwarsa')
+        : (totalQty <= 0 ? 'Habis' : 'Hampir Habis'),
+    };
+  })
+    .filter(Boolean)
+    .sort((a, b) => a.value - b.value || a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }));
+};
+
+/** Memformat tanggal kedaluwarsa dari data batch untuk tooltip dan tabel dashboard. */
+export const formatStockExpiryDate = (value) => {
+  if (!value) return '-';
+  const date = parseStockExpiryDate(value);
+  if (!date) return '-';
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(date);
 };

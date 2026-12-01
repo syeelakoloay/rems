@@ -13,6 +13,7 @@ import { PatientHistory } from '../models/PatientHistory.js';
 import { Activity } from '../models/Activity.js';
 import { recordActivity } from '../services/activity.service.js';
 import { withKeyedLock } from '../utils/keyed-lock.js';
+import { notifyPatientFktpTransferred } from '../services/notification.service.js';
 
 export const listPatients = asyncHandler(async (req, res) => {
   const items = await Patient.find(getPatientReadFilter({ role: req.authUser.role, userId: req.authUser._id }))
@@ -219,6 +220,10 @@ export const confirmPatientFktpTransfer = asyncHandler(async (req, res) => {
       activity = await recordActivity({
         user: req.authUser,
         action: `Mengonfirmasi perpindahan FKTP pasien ${patient.name}.`,
+      });
+      await notifyPatientFktpTransferred({
+        previousDoctorId: patient.assignedDoctorId,
+        patient,
       });
     } catch (error) {
       await Patient.updateOne(
